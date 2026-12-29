@@ -19,7 +19,9 @@ Speed is the bytes in each code times the codes read per second. These are the b
 | Easy to scan | 4 KB/s | 7 KB/s | 15 KB/s |
 | Normal | 10 KB/s | 18 KB/s | 37 KB/s |
 | Dense | 18 KB/s | 33 KB/s | 67 KB/s |
-| Fastest: 4 codes | 39 KB/s | 73 KB/s | 146 KB/s |
+| 4 normal codes | 39 KB/s | 73 KB/s | 146 KB/s |
+
+**Custom** sets the size of each code and shows 1, 4 or 9 at once. More or larger codes mean smaller squares, so they need a bigger screen and a sharper camera. The sender says so if it cannot draw them fast enough or large enough.
 
 To get closer to them:
 

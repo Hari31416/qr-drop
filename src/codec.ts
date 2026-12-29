@@ -16,9 +16,16 @@ export const LAYOUTS = {
   easy: { frameSize: 520, codesPerScreen: 1 },
   normal: { frameSize: 1272, codesPerScreen: 1 },
   dense: { frameSize: 2300, codesPerScreen: 1 },
-  grid: { frameSize: 1272, codesPerScreen: 4 },
+  'four-normal': { frameSize: 1272, codesPerScreen: 4 },
 } as const
-export type Layout = keyof typeof LAYOUTS
+
+export interface Layout {
+  frameSize: number
+  /** A square number, because the receiver looks at a square. */
+  codesPerScreen: number
+}
+
+export const MAX_CODES_PER_SCREEN = 9
 
 export const MAX_PAYLOAD_SIZE = 5 * 1024 * 1024
 
@@ -145,7 +152,7 @@ export const createFrameReader = () => {
       const total = view.getUint16(12)
       const length = view.getUint32(14)
       const frameNumber = view.getUint32(18)
-      const codesPerScreen = Math.min(4, Math.max(1, frame[22]))
+      const codesPerScreen = Math.min(MAX_CODES_PER_SCREEN, Math.max(1, frame[22]))
       if (length > MAX_PAYLOAD_SIZE || total !== Math.max(1, Math.ceil(length / blockSize))) return null
 
       const frameKey = `${frame.subarray(3, 18).join()}/${blockSize}`

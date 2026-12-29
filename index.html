@@ -50,7 +50,8 @@
                 <option value="easy">Easy to scan</option>
                 <option value="normal" selected>Normal</option>
                 <option value="dense">Dense</option>
-                <option value="grid">Fastest: 4 codes</option>
+                <option value="four-normal">4 normal codes</option>
+                <option value="custom">Custom</option>
               </select>
             </label>
             <label>
@@ -58,12 +59,40 @@
               <select id="speed">
                 <option value="4">4 per second</option>
                 <option value="8" selected>8 per second</option>
+                <option value="10">10 per second</option>
+                <option value="12">12 per second</option>
                 <option value="15">15 per second</option>
+                <option value="20">20 per second</option>
+                <option value="24">24 per second</option>
                 <option value="30">30 per second</option>
+                <option value="60">60 per second</option>
               </select>
             </label>
             <button id="stop" type="button">Stop</button>
           </div>
+          <div id="custom" class="controls" hidden>
+            <label>
+              Size of each code
+              <select id="custom-size">
+                <option value="520">0.5 KB</option>
+                <option value="856">0.8 KB</option>
+                <option value="1272">1.2 KB (Normal)</option>
+                <option value="1464">1.4 KB</option>
+                <option value="1732">1.7 KB</option>
+                <option value="2300" selected>2.2 KB (Dense)</option>
+                <option value="2952">2.9 KB (largest)</option>
+              </select>
+            </label>
+            <label>
+              Codes at once
+              <select id="custom-count">
+                <option value="1">1</option>
+                <option value="4" selected>4</option>
+                <option value="9">9</option>
+              </select>
+            </label>
+          </div>
+          <p id="send-warning" class="error" role="status"></p>
         </div>
       </section>
 

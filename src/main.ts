@@ -48,12 +48,12 @@ const button = (text: string, onClick: () => void) => {
 
 const QUIET_ZONE = 4
 
-/** Renders one code, or four in a 2 by 2 grid, at one pixel per module. */
+/** Renders one code, or a square grid of them, at one pixel per module. */
 const renderQr = (codes: (string | Uint8Array)[], maskPattern?: number): ImageData => {
   const grids = codes.map(
     (code) => encode(typeof code === 'string' ? code : [...code], { ecc: 'L', border: 0, maskPattern }).data,
   )
-  const columns = codes.length === 1 ? 1 : 2
+  const columns = Math.ceil(Math.sqrt(codes.length))
   const step = grids[0].length + QUIET_ZONE
   const size = columns * step + QUIET_ZONE
   const image = new ImageData(size, size)
@@ -72,10 +72,11 @@ const renderQr = (codes: (string | Uint8Array)[], maskPattern?: number): ImageDa
 
 const moduleCanvas = document.createElement('canvas')
 
-/** Draws with whole device pixels per module, so the edges stay sharp. */
-const drawQr = (canvas: HTMLCanvasElement, image: ImageData, cssSize: number) => {
+/** Draws with whole device pixels per module, so the edges stay sharp. Returns that number. */
+const drawQr = (canvas: HTMLCanvasElement, image: ImageData, cssSize: number): number => {
   const ratio = window.devicePixelRatio || 1
-  const pixels = image.width * Math.max(1, Math.floor((cssSize * ratio) / image.width))
+  const scale = Math.max(1, Math.floor((cssSize * ratio) / image.width))
+  const pixels = image.width * scale
   if (canvas.width !== pixels) {
     canvas.width = canvas.height = pixels
     canvas.style.width = canvas.style.height = `${pixels / ratio}px`
@@ -85,6 +86,7 @@ const drawQr = (canvas: HTMLCanvasElement, image: ImageData, cssSize: number) =>
   const context = canvas.getContext('2d')!
   context.imageSmoothingEnabled = false
   context.drawImage(moduleCanvas, 0, 0, pixels, pixels)
+  return scale
 }
 
 let wakeLock: WakeLockSentinel | undefined
@@ -99,6 +101,8 @@ const textInput = $<HTMLTextAreaElement>('text')
 const fileInput = $<HTMLInputElement>('files')
 const startButton = $<HTMLButtonElement>('start')
 const layoutSelect = $<HTMLSelectElement>('layout')
+const customSize = $<HTMLSelectElement>('custom-size')
+const customCount = $<HTMLSelectElement>('custom-count')
 const speedSelect = $<HTMLSelectElement>('speed')
 const qrCanvas = $<HTMLCanvasElement>('qr')
 
@@ -130,7 +134,32 @@ const addFiles = (added: Iterable<File>) => {
   renderFiles()
 }
 
-const getLayout = () => LAYOUTS[layoutSelect.value as Layout]
+const getLayout = (): Layout =>
+  layoutSelect.value === 'custom'
+    ? { frameSize: Number(customSize.value), codesPerScreen: Number(customCount.value) }
+    : LAYOUTS[layoutSelect.value as keyof typeof LAYOUTS]
+
+const WARNING_CHECK_MS = 2000
+let shownFrames = 0
+let shownSince = 0
+
+/** Says so when this device cannot show the chosen settings properly. */
+const checkDisplay = (pixelsPerModule: number) => {
+  shownFrames++
+  const elapsed = performance.now() - shownSince
+  if (elapsed < WARNING_CHECK_MS) return
+  const rate = (shownFrames * 1000) / elapsed
+  shownFrames = 0
+  shownSince = performance.now()
+  const warnings = []
+  if (rate < Number(speedSelect.value) * 0.85) {
+    warnings.push(`This device only manages ${Math.round(rate)} per second with these settings.`)
+  }
+  if (pixelsPerModule < 2) {
+    warnings.push('The squares are only one pixel wide. Enlarge the code, or choose fewer or smaller codes.')
+  }
+  $('send-warning').textContent = warnings.join(' ')
+}
 
 const renderNextFrame = (from: FrameSource): ImageData => {
   const count = from.blockCount === 1 ? 1 : getLayout().codesPerScreen
@@ -149,8 +178,9 @@ const showFrame = (image: ImageData, dueAt: number) => {
   const size = isEnlarged
     ? Math.min(window.innerWidth, window.innerHeight)
     : Math.min($('sending').clientWidth, Math.max(240, window.innerHeight - controlsHeight))
-  drawQr(qrCanvas, image, size)
+  const pixelsPerModule = drawQr(qrCanvas, image, size)
   if (source.blockCount === 1) return
+  checkDisplay(pixelsPerModule)
   const next = renderNextFrame(source)
   // Aim at a steady beat, but do not rush to catch up after a pause
   const nextDueAt = Math.max(dueAt + 1000 / Number(speedSelect.value), performance.now())
@@ -178,6 +208,9 @@ const startFrames = async () => {
   if (next.blockCount !== source?.blockCount) frameNumber = 0
   source = next
   describeTransfer()
+  $('send-warning').textContent = ''
+  shownFrames = 0
+  shownSince = performance.now()
   window.clearTimeout(frameTimer)
   showFrame(renderNextFrame(source), performance.now())
 }
@@ -235,7 +268,12 @@ fileInput.addEventListener('change', () => {
 })
 startButton.addEventListener('click', () => void startSending())
 $('stop').addEventListener('click', stopSending)
-layoutSelect.addEventListener('change', () => void startFrames())
+layoutSelect.addEventListener('change', () => {
+  $('custom').hidden = layoutSelect.value !== 'custom'
+  void startFrames()
+})
+customSize.addEventListener('change', () => void startFrames())
+customCount.addEventListener('change', () => void startFrames())
 speedSelect.addEventListener('change', describeTransfer)
 const redrawStill = () => {
   if (source?.blockCount === 1) showFrame(renderNextFrame(source), performance.now())
