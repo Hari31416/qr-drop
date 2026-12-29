@@ -1,10 +1,10 @@
 import wasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
-import type { DecoderRequest, DecoderResponse, FoundCode } from './decoder.worker.ts'
+import type { DecodeRequest, DecoderRequest, DecoderResponse, FoundCode } from './decoder.worker.ts'
 
 /** One background thread that reads codes. It handles a single image at a time. */
 export interface Decoder {
   isBusy: boolean
-  decode: (image: ImageBitmap, maxCodes: number) => Promise<FoundCode[]>
+  decode: (request: DecodeRequest) => Promise<FoundCode[]>
 }
 
 const MAX_WORKERS = 4
@@ -27,10 +27,10 @@ const createDecoder = async (wasm: ArrayBuffer): Promise<Decoder> => {
   }
   const decoder: Decoder = {
     isBusy: false,
-    decode: async (image, maxCodes) => {
+    decode: async (request) => {
       decoder.isBusy = true
       try {
-        return await send({ image, maxCodes }, [image])
+        return await send(request, [request.image])
       } finally {
         decoder.isBusy = false
       }

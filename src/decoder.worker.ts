@@ -1,31 +1,34 @@
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-
-/** Side length and position of a code inside the image, in image pixels. */
-export interface Box {
-  left: number
-  top: number
-  right: number
-  bottom: number
-}
+import type { Area } from './frames.ts'
 
 export interface FoundCode {
   bytes: Uint8Array
-  box: Box
+  /** Where the code is, inside the searched area. */
+  box: Area
 }
 
-export type DecoderRequest = { wasm: ArrayBuffer } | { image: ImageBitmap; maxCodes: number }
+export interface DecodeRequest {
+  image: ImageBitmap | VideoFrame
+  /** The part of the image to search. */
+  left: number
+  top: number
+  width: number
+  height: number
+  maxCodes: number
+}
+
+export type DecoderRequest = { wasm: ArrayBuffer } | DecodeRequest
 export type DecoderResponse = { codes: FoundCode[] } | { error: string }
 
 const canvas = new OffscreenCanvas(1, 1)
 const context = canvas.getContext('2d', { willReadFrequently: true })!
 
-const decode = async (image: ImageBitmap, maxCodes: number): Promise<FoundCode[]> => {
-  const { width, height } = image
+const decode = async ({ image, left, top, width, height, maxCodes }: DecodeRequest): Promise<FoundCode[]> => {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width
     canvas.height = height
   }
-  context.drawImage(image, 0, 0)
+  context.drawImage(image, left, top, width, height, 0, 0, width, height)
   image.close()
   const results = await readBarcodes(context.getImageData(0, 0, width, height), {
     formats: ['QRCode'],
@@ -50,7 +53,7 @@ self.onmessage = async ({ data }: MessageEvent<DecoderRequest>) => {
       await prepareZXingModule({ overrides: { wasmBinary: data.wasm }, fireImmediately: true })
       response = { codes: [] }
     } else {
-      response = { codes: await decode(data.image, data.maxCodes) }
+      response = { codes: await decode(data) }
     }
   } catch (error) {
     response = { error: String(error) }

@@ -400,20 +400,24 @@ const runScan = async () => {
   let lastNewAt = Date.now()
   let hasStarted = false
   let firstCode: { at: number; received: number } | undefined
-  const stats: ScanStats = { cameraFrames: 0, checkedFrames: 0 }
+  const stats: ScanStats = { deliveredFrames: 0, pickedFrames: 0, checkedFrames: 0 }
   let newCodes = 0
   let last = { at: Date.now(), ...stats, newCodes }
   const statusTimer = window.setInterval(() => {
     const now = { at: Date.now(), ...stats, newCodes }
-    const perSecond = (key: 'cameraFrames' | 'checkedFrames' | 'newCodes') =>
+    const perSecond = (key: keyof ScanStats | 'newCodes') =>
       Math.round(((now[key] - last[key]) * 1000) / (now.at - last.at))
     $('receive-stats').textContent =
-      `Each second: ${perSecond('cameraFrames')} camera frames, ${perSecond('checkedFrames')} checked, ` +
+      `Each second: ${perSecond('deliveredFrames')} camera frames, ${perSecond('pickedFrames')} picked up, ` +
+      `${perSecond('checkedFrames')} checked, ` +
       `${perSecond('newCodes')} new codes`
     if (camera) {
-      const { width, height, frameRate, isFocusHeld } = camera
+      const { width, height, frameRate, isFocusHeld, isDirect } = camera
       $('camera-info').textContent =
-        `Camera: ${width} × ${height} at ${Math.round(frameRate)} fps` + (isFocusHeld() ? ', focus held' : '')
+        `Camera: ${width} × ${height}` +
+        (frameRate ? ` at ${Math.round(frameRate)} fps` : '') +
+        (isDirect() ? ', read directly' : ', read from the page') +
+        (isFocusHeld() ? ', focus held' : '')
     }
     last = now
     if (Date.now() - lastNewAt < STALL_MS) return

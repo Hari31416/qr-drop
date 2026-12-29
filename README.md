@@ -38,6 +38,7 @@ Transfers are not encrypted. Anyone who can film the whole animation can read wh
 - The items are packed together and compressed with gzip when that makes them smaller.
 - The result is cut into blocks. The first codes carry the plain blocks, and every later code carries a random mix of them (a fountain code).
 - The receiver can miss any codes. It needs about as many as there are blocks, usually one or two extra, in any order.
+- Frames are read straight from the camera track with `MediaStreamTrackProcessor` where the browser has it, so page updates do not limit the rate. Otherwise they come from the video element.
 - Background workers decode the camera frames, looking first where the codes last were. The page asks for 60 frames per second and falls back to what the camera offers. Where the browser allows it, the focus is held while codes read well.
 - A SHA-256 check confirms the data before it is saved to IndexedDB.
 

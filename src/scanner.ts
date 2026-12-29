@@ -1,13 +1,14 @@
 import { loadDecoders, type Decoder } from './decoder.ts'
-import type { Box } from './decoder.worker.ts'
 import { createFocusKeeper } from './focus.ts'
+import { openFrames, type Area, type CameraFrame, type FrameReader } from './frames.ts'
 
 /** How long to keep looking only where the codes last were before searching the whole square. */
 const REGION_LIFETIME_MS = 400
 const REGION_MARGIN = 0.12
 
 export interface ScanStats {
-  cameraFrames: number
+  deliveredFrames: number
+  pickedFrames: number
   checkedFrames: number
 }
 
@@ -26,6 +27,7 @@ export interface CameraInfo {
   /** False when the camera reports that it cannot reach 60 frames per second at any size. */
   canBeFast: boolean
   isFocusHeld: () => boolean
+  isDirect: () => boolean
 }
 
 const requestCamera = async ({ deviceId, isFast }: CameraChoice): Promise<MediaStream> => {
@@ -69,16 +71,6 @@ const openCamera = async (choice: CameraChoice): Promise<MediaStream> => {
   }
 }
 
-const nextVideoFrame = (video: HTMLVideoElement) =>
-  new Promise<void>((resolve) => {
-    // The timeout keeps the loop alive if the camera stops delivering frames
-    const timer = window.setTimeout(resolve, 500)
-    video.requestVideoFrameCallback(() => {
-      window.clearTimeout(timer)
-      resolve()
-    })
-  })
-
 /**
  * Reads QR codes from the camera until the signal aborts. `onCode` runs for one code at a time and
  * returns how many codes the sender shows at once, or undefined if the code is not ours.
@@ -93,6 +85,7 @@ export const scanQrCodes = async (
 ): Promise<void> => {
   const stream = await openCamera(choice)
   let focus: ReturnType<typeof createFocusKeeper> | undefined
+  let frames: FrameReader | undefined
   try {
     if (signal.aborted) return
     video.srcObject = stream
@@ -102,7 +95,15 @@ export const scanQrCodes = async (
     focus = keeper
     const { facingMode, deviceId = '', width = 0, height = 0, frameRate = 0 } = track.getSettings()
     const maxFrameRate = track.getCapabilities?.().frameRate?.max ?? 60
-    onCamera({ deviceId, width, height, frameRate, canBeFast: maxFrameRate >= 59, isFocusHeld: keeper.isHeld })
+    onCamera({
+      deviceId,
+      width,
+      height,
+      frameRate,
+      canBeFast: maxFrameRate >= 59,
+      isFocusHeld: keeper.isHeld,
+      isDirect: () => frames?.isDirect ?? false,
+    })
     video.classList.toggle('mirrored', facingMode !== 'environment')
     await video.play()
     const decoders = await loadDecoders().catch(() => {
@@ -110,30 +111,35 @@ export const scanQrCodes = async (
     })
 
     let codesPerScreen = 4
-    let region: (Box & { foundAt: number }) | undefined
+    let region: (Area & { foundAt: number }) | undefined
     let failure: { error: unknown } | undefined
     let queue = Promise.resolve()
 
-    const check = async (decoder: Decoder) => {
+    const check = async (decoder: Decoder, frame: CameraFrame) => {
       // The preview shows the same centre square
-      const square = Math.min(video.videoWidth, video.videoHeight)
-      if (square === 0) return
-      const squareLeft = (video.videoWidth - square) / 2
-      const squareTop = (video.videoHeight - square) / 2
+      const square = Math.min(frame.width, frame.height)
+      const squareLeft = Math.floor((frame.width - square) / 2)
+      const squareTop = Math.floor((frame.height - square) / 2)
       const area =
         region && performance.now() - region.foundAt < REGION_LIFETIME_MS
           ? region
           : { left: 0, top: 0, right: square, bottom: square }
       const { left, top } = area
       decoder.isBusy = true
-      const image = await createImageBitmap(
-        video,
-        squareLeft + left,
-        squareTop + top,
-        area.right - left,
-        area.bottom - top,
-      ).finally(() => (decoder.isBusy = false))
-      const codes = await decoder.decode(image, codesPerScreen)
+      const source = await frame
+        .toImage({
+          left: squareLeft + left,
+          top: squareTop + top,
+          right: squareLeft + area.right,
+          bottom: squareTop + area.bottom,
+        })
+        .finally(() => (decoder.isBusy = false))
+      const codes = await decoder.decode({
+        ...source,
+        width: area.right - left,
+        height: area.bottom - top,
+        maxCodes: codesPerScreen,
+      })
       stats.checkedFrames++
       keeper.addFrame(codes.length > 0)
 
@@ -162,15 +168,20 @@ export const scanQrCodes = async (
       await queue
     }
 
+    frames = await openFrames(video, track)
     while (!signal.aborted) {
       if (failure) throw failure.error
-      await nextVideoFrame(video)
-      stats.cameraFrames++
+      const frame = await frames.next()
+      if (!frame) continue
+      stats.deliveredFrames = frames.getDelivered()
+      stats.pickedFrames++
       const decoder = decoders.find(({ isBusy }) => !isBusy)
-      if (decoder) {
-        check(decoder).catch((error) => {
+      if (decoder && frame.width > 0 && !signal.aborted) {
+        check(decoder, frame).catch((error) => {
           failure ??= { error }
         })
+      } else {
+        frame.close()
       }
     }
   } catch (error) {
@@ -178,6 +189,7 @@ export const scanQrCodes = async (
     if (!signal.aborted) throw error
   } finally {
     focus?.stop()
+    frames?.stop()
     stream.getTracks().forEach((track) => track.stop())
     video.srcObject = null
   }
