@@ -39,23 +39,27 @@
           </details>
         </div>
         <div id="sending" hidden>
-          <canvas id="qr" role="img" aria-label="Animated QR code"></canvas>
+          <button id="enlarge" type="button" aria-label="QR code. Press to enlarge or shrink">
+            <canvas id="qr"></canvas>
+          </button>
           <p id="send-status"></p>
           <div class="controls">
             <label>
               Code
-              <select id="density">
+              <select id="layout">
                 <option value="easy">Easy to scan</option>
                 <option value="normal" selected>Normal</option>
                 <option value="dense">Dense</option>
+                <option value="grid">Fastest: 4 codes</option>
               </select>
             </label>
             <label>
               Speed
               <select id="speed">
-                <option value="4">Slow</option>
-                <option value="8" selected>Normal</option>
-                <option value="12">Fast</option>
+                <option value="4">4 per second</option>
+                <option value="8" selected>8 per second</option>
+                <option value="15">15 per second</option>
+                <option value="30">30 per second</option>
               </select>
             </label>
             <button id="stop" type="button">Stop</button>
@@ -69,11 +73,13 @@
           <video id="camera" playsinline muted></video>
           <progress id="progress" aria-label="Transfer progress" hidden></progress>
           <p id="receive-status" aria-live="off"></p>
+          <p id="receive-stats" class="muted" aria-live="off"></p>
           <button id="stop-scan" type="button">Stop</button>
         </div>
         <p id="receive-error" class="error" role="alert"></p>
         <div id="received" hidden>
           <h2>Received</h2>
+          <p id="receive-summary"></p>
           <ul id="items"></ul>
           <p class="muted">
             Kept in this browser only. Browsers can clear this, so download what you want to keep.

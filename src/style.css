@@ -166,7 +166,8 @@ ul {
   color: var(--error);
 }
 
-.error:empty {
+.error:empty,
+#receive-summary:empty {
   display: none;
 }
 
@@ -181,6 +182,33 @@ summary {
 
 #sending {
   text-align: center;
+}
+
+#enlarge {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#enlarge canvas {
+  display: block;
+}
+
+.enlarged {
+  background: #fff;
+}
+
+.enlarged main {
+  display: grid;
+  place-items: center;
+  max-width: none;
+  min-height: 100dvh;
+  padding: 0;
+}
+
+.enlarged :is(header, #send-status, .controls) {
+  display: none;
 }
 
 canvas {

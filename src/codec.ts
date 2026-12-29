@@ -4,7 +4,7 @@
  * any frames and only needs about as many as there are blocks.
  *
  * Frame: magic (3) | flags (1) | payload id (8) | block count (2) | payload length (4) |
- * frame number (4) | padding (2) | block
+ * frame number (4) | codes shown at once (1) | padding (1) | block
  */
 const MAGIC = [0x51, 0x54, 1]
 const HEADER_SIZE = 24
@@ -12,8 +12,13 @@ const ID_SIZE = 8
 const FLAG_GZIP = 1
 
 /** Sizes minus the header are multiples of 4, so blocks can be XORed as 32-bit words. */
-export const FRAME_SIZES = { easy: 520, normal: 1272, dense: 2300 } as const
-export type Density = keyof typeof FRAME_SIZES
+export const LAYOUTS = {
+  easy: { frameSize: 520, codesPerScreen: 1 },
+  normal: { frameSize: 1272, codesPerScreen: 1 },
+  dense: { frameSize: 2300, codesPerScreen: 1 },
+  grid: { frameSize: 1272, codesPerScreen: 4 },
+} as const
+export type Layout = keyof typeof LAYOUTS
 
 export const MAX_PAYLOAD_SIZE = 5 * 1024 * 1024
 
@@ -33,6 +38,7 @@ export interface ReadProgress {
   /** Whether this frame added anything new. */
   isNew: boolean
   blockSize: number
+  codesPerScreen: number
   payload?: Payload
 }
 
@@ -60,7 +66,11 @@ const getMix = (frameNumber: number, blockCount: number): Uint32Array => {
 
 const hasBit = (words: Uint32Array, bit: number) => (words[bit >>> 5] >>> (bit & 31)) & 1
 
-export const createFrameSource = async (payload: Payload, frameSize: number): Promise<FrameSource> => {
+export const createFrameSource = async (
+  payload: Payload,
+  frameSize: number,
+  codesPerScreen = 1,
+): Promise<FrameSource> => {
   const { bytes, isGzipped } = payload
   const blockSize = frameSize - HEADER_SIZE
   const blockWords = blockSize / 4
@@ -75,6 +85,7 @@ export const createFrameSource = async (payload: Payload, frameSize: number): Pr
   const view = new DataView(header.buffer)
   view.setUint16(12, blockCount)
   view.setUint32(14, bytes.length)
+  header[22] = codesPerScreen
 
   return {
     blockCount,
@@ -134,6 +145,7 @@ export const createFrameReader = () => {
       const total = view.getUint16(12)
       const length = view.getUint32(14)
       const frameNumber = view.getUint32(18)
+      const codesPerScreen = Math.min(4, Math.max(1, frame[22]))
       if (length > MAX_PAYLOAD_SIZE || total !== Math.max(1, Math.ceil(length / blockSize))) return null
 
       const frameKey = `${frame.subarray(3, 18).join()}/${blockSize}`
@@ -142,7 +154,7 @@ export const createFrameReader = () => {
         key = frameKey
         rows = new Array(total).fill(undefined)
       }
-      if (seen.has(frameNumber)) return { received, total, isNew: false, blockSize }
+      if (seen.has(frameNumber)) return { received, total, isNew: false, blockSize, codesPerScreen }
       seen.add(frameNumber)
 
       const mix = getMix(frameNumber, total)
@@ -162,7 +174,7 @@ export const createFrameReader = () => {
         }
         for (let i = p >>> 5; i < row.length; i++) row[i] ^= pivot[i]
       }
-      if (received < total) return { received, total, isNew, blockSize }
+      if (received < total) return { received, total, isNew, blockSize, codesPerScreen }
 
       const bytes = solve(mix.length, blockSize, length)
       const expectedId = frame.slice(4, 4 + ID_SIZE)
@@ -171,7 +183,7 @@ export const createFrameReader = () => {
       if ((await getId(bytes)).some((byte, i) => byte !== expectedId[i])) {
         throw new Error('The transfer arrived damaged. Scan again.')
       }
-      return { received: total, total, isNew, blockSize, payload: { bytes, isGzipped } }
+      return { received: total, total, isNew, blockSize, codesPerScreen, payload: { bytes, isGzipped } }
     },
   }
 }

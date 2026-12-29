@@ -2,14 +2,15 @@ import { encode } from 'uqr'
 import {
   createFrameReader,
   createFrameSource,
-  FRAME_SIZES,
+  LAYOUTS,
   MAX_PAYLOAD_SIZE,
-  type Density,
   type FrameSource,
+  type Layout,
   type Payload,
 } from './codec.ts'
 import { MAX_UNPACKED_SIZE, pack, unpack, type Item } from './payload.ts'
-import { loadDecoder, scanQrCodes } from './scanner.ts'
+import { loadDecoders } from './decoder.ts'
+import { scanQrCodes, type ScanStats } from './scanner.ts'
 import { deleteItem, getItems, saveItems, type StoredItem } from './store.ts'
 import './style.css'
 
@@ -45,29 +46,45 @@ const button = (text: string, onClick: () => void) => {
   return node
 }
 
-/** Draws with whole device pixels per module, so the edges stay sharp. */
-const drawQr = (canvas: HTMLCanvasElement, data: string | Uint8Array, cssSize: number, maskPattern?: number) => {
-  const { data: modules, size } = encode(typeof data === 'string' ? data : [...data], {
-    ecc: 'L',
-    border: 4,
-    maskPattern,
+const QUIET_ZONE = 4
+
+/** Renders one code, or four in a 2 by 2 grid, at one pixel per module. */
+const renderQr = (codes: (string | Uint8Array)[], maskPattern?: number): ImageData => {
+  const grids = codes.map(
+    (code) => encode(typeof code === 'string' ? code : [...code], { ecc: 'L', border: 0, maskPattern }).data,
+  )
+  const columns = codes.length === 1 ? 1 : 2
+  const step = grids[0].length + QUIET_ZONE
+  const size = columns * step + QUIET_ZONE
+  const image = new ImageData(size, size)
+  const pixels = new Uint32Array(image.data.buffer).fill(0xffffffff)
+  grids.forEach((modules, i) => {
+    const left = QUIET_ZONE + (i % columns) * step
+    const top = QUIET_ZONE + Math.floor(i / columns) * step
+    modules.forEach((row, y) =>
+      row.forEach((isDark, x) => {
+        if (isDark) pixels[(top + y) * size + left + x] = 0xff000000
+      }),
+    )
   })
+  return image
+}
+
+const moduleCanvas = document.createElement('canvas')
+
+/** Draws with whole device pixels per module, so the edges stay sharp. */
+const drawQr = (canvas: HTMLCanvasElement, image: ImageData, cssSize: number) => {
   const ratio = window.devicePixelRatio || 1
-  const scale = Math.max(1, Math.floor((cssSize * ratio) / size))
-  const pixels = size * scale
+  const pixels = image.width * Math.max(1, Math.floor((cssSize * ratio) / image.width))
   if (canvas.width !== pixels) {
     canvas.width = canvas.height = pixels
     canvas.style.width = canvas.style.height = `${pixels / ratio}px`
   }
+  moduleCanvas.width = moduleCanvas.height = image.width
+  moduleCanvas.getContext('2d')!.putImageData(image, 0, 0)
   const context = canvas.getContext('2d')!
-  context.fillStyle = '#fff'
-  context.fillRect(0, 0, pixels, pixels)
-  context.fillStyle = '#000'
-  modules.forEach((row, y) =>
-    row.forEach((isDark, x) => {
-      if (isDark) context.fillRect(x * scale, y * scale, scale, scale)
-    }),
-  )
+  context.imageSmoothingEnabled = false
+  context.drawImage(moduleCanvas, 0, 0, pixels, pixels)
 }
 
 let wakeLock: WakeLockSentinel | undefined
@@ -81,7 +98,7 @@ const keepAwake = async (isOn: boolean) => {
 const textInput = $<HTMLTextAreaElement>('text')
 const fileInput = $<HTMLInputElement>('files')
 const startButton = $<HTMLButtonElement>('start')
-const densitySelect = $<HTMLSelectElement>('density')
+const layoutSelect = $<HTMLSelectElement>('layout')
 const speedSelect = $<HTMLSelectElement>('speed')
 const qrCanvas = $<HTMLCanvasElement>('qr')
 
@@ -113,36 +130,55 @@ const addFiles = (added: Iterable<File>) => {
   renderFiles()
 }
 
-const showFrame = () => {
-  window.clearTimeout(frameTimer)
-  if (!source) return
-  const controlsHeight = 190
-  const size = Math.min($('sending').clientWidth, Math.max(240, window.innerHeight - controlsHeight))
+const getLayout = () => LAYOUTS[layoutSelect.value as Layout]
+
+const renderNextFrame = (from: FrameSource): ImageData => {
+  const count = from.blockCount === 1 ? 1 : getLayout().codesPerScreen
+  const frames = Array.from({ length: count }, (_, i) => from.getFrame(frameNumber + i))
+  frameNumber += count
   // A fixed mask skips trying all eight for every frame
-  drawQr(qrCanvas, source.getFrame(frameNumber), size, 2)
+  return renderQr(frames, 2)
+}
+
+/** Shows an image that is ready, then prepares the next one while this one is on screen. */
+const showFrame = (image: ImageData, dueAt: number) => {
+  if (!source) return
+  const isEnlarged = document.body.classList.contains('enlarged')
+  const controlsHeight = 190
+  const size = isEnlarged
+    ? Math.min(window.innerWidth, window.innerHeight)
+    : Math.min($('sending').clientWidth, Math.max(240, window.innerHeight - controlsHeight))
+  drawQr(qrCanvas, image, size)
   if (source.blockCount === 1) return
-  frameNumber++
-  frameTimer = window.setTimeout(showFrame, 1000 / Number(speedSelect.value))
+  const next = renderNextFrame(source)
+  // Aim at a steady beat, but do not rush to catch up after a pause
+  const nextDueAt = Math.max(dueAt + 1000 / Number(speedSelect.value), performance.now())
+  frameTimer = window.setTimeout(() => showFrame(next, nextDueAt), nextDueAt - performance.now())
 }
 
 const describeTransfer = () => {
   if (!source || !payload) return
   const { blockCount } = source
-  const seconds = blockCount / Number(speedSelect.value)
+  const seconds = blockCount / getLayout().codesPerScreen / Number(speedSelect.value)
   const size = formatSize(payload.bytes.length)
   $('send-status').textContent =
     blockCount === 1
       ? `${size}, one code. Scan it with the other device.`
       : `${size} in ${blockCount} codes, at least ${formatDuration(seconds)} at ${formatSpeed(payload.bytes.length / seconds)}. ` +
-        'Keeps playing until you stop it.'
+        'Keeps playing until you stop it. Tap the code to enlarge it.'
 }
 
 const startFrames = async () => {
   if (!payload) return
-  source = await createFrameSource(payload, FRAME_SIZES[densitySelect.value as Density])
-  frameNumber = 0
+  const { frameSize, codesPerScreen } = getLayout()
+  const next = await createFrameSource(payload, frameSize, codesPerScreen)
+  if (!payload) return
+  // With the same blocks the receiver keeps its progress, so carry on from here
+  if (next.blockCount !== source?.blockCount) frameNumber = 0
+  source = next
   describeTransfer()
-  showFrame()
+  window.clearTimeout(frameTimer)
+  showFrame(renderNextFrame(source), performance.now())
 }
 
 const startSending = async () => {
@@ -185,6 +221,7 @@ const stopSending = () => {
   if (!payload) return
   window.clearTimeout(frameTimer)
   payload = source = undefined
+  document.body.classList.remove('enlarged')
   $('compose').hidden = false
   $('sending').hidden = true
   void keepAwake(false)
@@ -197,10 +234,15 @@ fileInput.addEventListener('change', () => {
 })
 startButton.addEventListener('click', () => void startSending())
 $('stop').addEventListener('click', stopSending)
-densitySelect.addEventListener('change', () => void startFrames())
+layoutSelect.addEventListener('change', () => void startFrames())
 speedSelect.addEventListener('change', describeTransfer)
-window.addEventListener('resize', () => {
-  if (source?.blockCount === 1) showFrame()
+const redrawStill = () => {
+  if (source?.blockCount === 1) showFrame(renderNextFrame(source), performance.now())
+}
+window.addEventListener('resize', redrawStill)
+$('enlarge').addEventListener('click', () => {
+  document.body.classList.toggle('enlarged')
+  redrawStill()
 })
 
 // Dragged text is left alone, so it can still be dropped into the text box
@@ -224,7 +266,7 @@ document.addEventListener('paste', (event) => {
 })
 
 $('page-link').addEventListener('toggle', () => {
-  drawQr($<HTMLCanvasElement>('page-qr'), `${location.href.split('#')[0]}#receive`, 240)
+  drawQr($<HTMLCanvasElement>('page-qr'), renderQr([`${location.href.split('#')[0]}#receive`]), 240)
 })
 
 // --- Receive ---
@@ -315,6 +357,8 @@ const startScan = async () => {
   scanButton.hidden = true
   $('scanning').hidden = false
   $('receive-error').textContent = ''
+  $('receive-summary').textContent = ''
+  $('receive-stats').textContent = ''
   $('receive-status').textContent = 'Point the camera at the code. Fit the whole code in the square.'
   progressBar.hidden = true
   void keepAwake(true)
@@ -322,7 +366,17 @@ const startScan = async () => {
   let lastNewAt = Date.now()
   let hasStarted = false
   let firstCode: { at: number; received: number } | undefined
-  const stallTimer = window.setInterval(() => {
+  const stats: ScanStats = { cameraFrames: 0, checkedFrames: 0 }
+  let newCodes = 0
+  let last = { at: Date.now(), ...stats, newCodes }
+  const statusTimer = window.setInterval(() => {
+    const now = { at: Date.now(), ...stats, newCodes }
+    const perSecond = (key: 'cameraFrames' | 'checkedFrames' | 'newCodes') =>
+      Math.round(((now[key] - last[key]) * 1000) / (now.at - last.at))
+    $('receive-stats').textContent =
+      `Each second: ${perSecond('cameraFrames')} camera frames, ${perSecond('checkedFrames')} checked, ` +
+      `${perSecond('newCodes')} new codes`
+    last = now
     if (Date.now() - lastNewAt < STALL_MS) return
     $('receive-status').textContent = hasStarted
       ? 'No new codes. Hold steady and fit the whole code in the square. What you have so far is kept.'
@@ -335,7 +389,8 @@ const startScan = async () => {
       $<HTMLVideoElement>('camera'),
       async (bytes) => {
         const progress = await reader.add(bytes)
-        if (!progress?.isNew) return
+        if (!progress?.isNew) return progress?.codesPerScreen
+        newCodes++
         const { received, total, blockSize } = progress
         lastNewAt = Date.now()
         hasStarted = true
@@ -350,9 +405,17 @@ const startScan = async () => {
           (remaining === undefined ? '' : `, ${formatSpeed(rate * blockSize)}, about ${formatDuration(remaining)} left`)
         if (progress.payload) {
           items = await unpack(progress.payload)
+          const seconds = (lastNewAt - firstCode.at) / 1000
+          if (seconds > 1 && firstCode.received === 1) {
+            const size = progress.payload.bytes.length
+            $('receive-summary').textContent =
+              `Received ${formatSize(size)} in ${formatDuration(seconds)}, ${formatSpeed(size / seconds)}.`
+          }
           controller.abort()
         }
+        return progress.codesPerScreen
       },
+      stats,
       controller.signal,
     )
     if (items) {
@@ -363,7 +426,7 @@ const startScan = async () => {
   } catch (error) {
     showReceiveError(error)
   } finally {
-    window.clearInterval(stallTimer)
+    window.clearInterval(statusTimer)
     if (scan === controller) {
       scan = undefined
       scanButton.hidden = false
@@ -402,4 +465,4 @@ document.addEventListener('visibilitychange', () => {
 showView()
 renderFiles()
 void renderItems()
-window.setTimeout(() => void loadDecoder().catch(() => undefined), 500)
+window.setTimeout(() => void loadDecoders().catch(() => undefined), 500)

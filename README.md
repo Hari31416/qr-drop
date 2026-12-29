@@ -8,7 +8,24 @@ Send text and small files from one device to another with an animated QR code. O
 2. On the other device, open **Receive** and press **Scan with camera**.
 3. Download the received items, or copy the text. They stay in that browser until you delete them or the browser clears its storage.
 
-The limit is 5 MB after compression. Normal settings send about 10 KB per second, so 1 MB takes just under 2 minutes at best. If scanning struggles, pick **Easy to scan** or the **Slow** speed on the sender. **Dense** and **Fast** are quicker when the camera can keep up.
+The limit is 5 MB after compression.
+
+## Speed
+
+Speed is the bytes in each code times the codes read per second. These are the best cases for the sender settings:
+
+| Code | 8 per second | 15 per second | 30 per second |
+|---|---|---|---|
+| Easy to scan | 4 KB/s | 7 KB/s | 15 KB/s |
+| Normal | 10 KB/s | 18 KB/s | 37 KB/s |
+| Dense | 18 KB/s | 33 KB/s | 67 KB/s |
+| Fastest: 4 codes | 39 KB/s | 73 KB/s | 146 KB/s |
+
+To get closer to them:
+
+- Tap the code to enlarge it, turn the sender's brightness up, and fill the camera square with it.
+- Prop the receiving device against something. Hand shake makes the camera refocus.
+- Watch the line under the progress bar. If there are far fewer new codes than the sender shows, lower the speed or pick an easier code.
 
 Transfers are not encrypted. Anyone who can film the whole animation can read what you send.
 
@@ -17,6 +34,7 @@ Transfers are not encrypted. Anyone who can film the whole animation can read wh
 - The items are packed together and compressed with gzip when that makes them smaller.
 - The result is cut into blocks. The first codes carry the plain blocks, and every later code carries a random mix of them (a fountain code).
 - The receiver can miss any codes. It needs about as many as there are blocks, usually one or two extra, in any order.
+- Background workers decode the camera frames, looking first where the codes last were. The page asks for 60 frames per second and falls back to what the camera offers.
 - A SHA-256 check confirms the data before it is saved to IndexedDB.
 
 QR codes are drawn with [uqr](https://github.com/unjs/uqr) and read with [zxing-wasm](https://github.com/Sec-ant/zxing-wasm).
