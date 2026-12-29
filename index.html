@@ -4,7 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <title>QR drop: send text and small files by QR code</title>
+    <title>QR drop: send files from screen to camera</title>
+    <meta
+      name="description"
+      content="Send text and small files between two devices with a moving QR code. Nothing is uploaded and no shared network is needed."
+    />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' d='M0 0h9v9H0z'/%3E%3Cpath d='M1 1h3v3H1zM5 1h3v3H5zM1 5h3v3H1zM5 5h1v1H5zM7 5h1v1H7zM6 6h1v1H6zM5 7h1v1H5zM7 7h1v1H7z'/%3E%3C/svg%3E"
@@ -12,13 +16,20 @@
   </head>
   <body>
     <main>
-      <header>
-        <h1>QR drop</h1>
+      <div class="intro">
+        <p class="brand">QR drop</p>
+        <h1>Send files from screen to camera</h1>
+        <p class="lead">
+          Add text or a small file and this screen plays it as a moving QR code. Point your other device's camera at it
+          and the file appears there. Nothing is uploaded, and the two devices don't need to share a network.
+        </p>
+      </div>
+
+      <div class="tool">
         <nav aria-label="Mode">
           <a href="#send">Send</a>
           <a href="#receive">Receive</a>
         </nav>
-      </header>
 
       <section id="send" aria-label="Send">
         <div id="compose">
@@ -126,6 +137,31 @@
           </p>
         </div>
       </section>
+      </div>
+
+      <div class="about">
+        <figure>
+          <div class="demo" aria-hidden="true">
+            <div class="laptop"><canvas id="demo-qr"></canvas></div>
+            <div class="beam"></div>
+            <div class="phone"><canvas id="demo-picture"></canvas></div>
+          </div>
+          <figcaption>Each code carries a piece. The camera collects them in any order until the file is complete.</figcaption>
+        </figure>
+        <ol>
+          <li>Open this page on both devices.</li>
+          <li>On one, add text or files and start the code.</li>
+          <li>On the other, choose Receive and scan the screen.</li>
+        </ol>
+        <dl>
+          <dt>Size</dt>
+          <dd>Up to 5 MB. Good for notes, photos and books.</dd>
+          <dt>Speed</dt>
+          <dd>About 10 KB a second to start with, so a 300 KB photo takes half a minute. Faster settings appear once the code is playing.</dd>
+          <dt>Privacy</dt>
+          <dd>Files go from screen to camera and nowhere else. They aren't encrypted, so anyone filming the screen can read them.</dd>
+        </dl>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
