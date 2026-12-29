@@ -10,7 +10,7 @@ import {
 } from './codec.ts'
 import { MAX_UNPACKED_SIZE, pack, unpack, type Item } from './payload.ts'
 import { loadDecoders } from './decoder.ts'
-import { scanQrCodes, type ScanStats } from './scanner.ts'
+import { scanQrCodes, type CameraInfo, type ScanStats } from './scanner.ts'
 import { deleteItem, getItems, saveItems, type StoredItem } from './store.ts'
 import './style.css'
 
@@ -166,7 +166,7 @@ const describeTransfer = () => {
     blockCount === 1
       ? `${size}, one code. Scan it with the other device.`
       : `${size} in ${blockCount} codes, at least ${formatDuration(seconds)} at ${formatSpeed(payload.bytes.length / seconds)}. ` +
-        'Keeps playing until you stop it. Tap the code to enlarge it.'
+        'Keeps playing until you stop it. Tap the code to enlarge it, and again to go back.'
 }
 
 const startFrames = async () => {
@@ -241,9 +241,17 @@ const redrawStill = () => {
   if (source?.blockCount === 1) showFrame(renderNextFrame(source), performance.now())
 }
 window.addEventListener('resize', redrawStill)
-$('enlarge').addEventListener('click', () => {
-  document.body.classList.toggle('enlarged')
+const setEnlarged = (isEnlarged: boolean) => {
+  document.body.classList.toggle('enlarged', isEnlarged)
   redrawStill()
+}
+document.addEventListener('click', (event) => {
+  // While enlarged, a click anywhere goes back
+  if (document.body.classList.contains('enlarged')) setEnlarged(false)
+  else if ($('enlarge').contains(event.target as Node)) setEnlarged(true)
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.body.classList.contains('enlarged')) setEnlarged(false)
 })
 
 // Dragged text is left alone, so it can still be dropped into the text box
@@ -275,7 +283,11 @@ $('page-link').addEventListener('toggle', () => {
 const scanButton = $<HTMLButtonElement>('scan')
 const progressBar = $<HTMLProgressElement>('progress')
 const reader = createFrameReader()
+const cameraSelect = $<HTMLSelectElement>('camera-choice')
+const fastCheckbox = $<HTMLInputElement>('fast')
+const CAMERA_KEY = 'qr-drop-camera'
 let scan: AbortController | undefined
+let scanDone = Promise.resolve()
 /** Items that could not be written to browser storage, for example in private browsing. */
 let unsaved: StoredItem[] = []
 let previewUrls: string[] = []
@@ -352,7 +364,29 @@ const receive = async (items: Item[]) => {
   await renderItems()
 }
 
-const startScan = async () => {
+const readSavedCamera = () => {
+  try {
+    return localStorage.getItem(CAMERA_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+let cameraId = readSavedCamera()
+
+const showCameraOptions = async ({ deviceId, frameRate, canBeFast }: CameraInfo) => {
+  // Offer the smaller image only when the larger one did not come with 60 fps
+  $('fast-option').hidden = !fastCheckbox.checked && (frameRate > 50 || !canBeFast)
+  // Browsers hide the camera names until access is granted, so this can only run now
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+  const cameras = devices.filter((device) => device.kind === 'videoinput' && device.deviceId)
+  cameraSelect.replaceChildren(
+    ...cameras.map((camera, i) => new Option(camera.label || `Camera ${i + 1}`, camera.deviceId)),
+  )
+  cameraSelect.value = deviceId
+  $('camera-option').hidden = cameras.length < 2
+}
+
+const runScan = async () => {
   const controller = new AbortController()
   scan = controller
   scanButton.hidden = true
@@ -364,6 +398,7 @@ const startScan = async () => {
   progressBar.hidden = true
   void keepAwake(true)
 
+  let camera: CameraInfo | undefined
   let lastNewAt = Date.now()
   let hasStarted = false
   let firstCode: { at: number; received: number } | undefined
@@ -377,6 +412,11 @@ const startScan = async () => {
     $('receive-stats').textContent =
       `Each second: ${perSecond('cameraFrames')} camera frames, ${perSecond('checkedFrames')} checked, ` +
       `${perSecond('newCodes')} new codes`
+    if (camera) {
+      const { width, height, frameRate, isFocusHeld } = camera
+      $('camera-info').textContent =
+        `Camera: ${width} × ${height} at ${Math.round(frameRate)} fps` + (isFocusHeld() ? ', focus held' : '')
+    }
     last = now
     if (Date.now() - lastNewAt < STALL_MS) return
     $('receive-status').textContent = hasStarted
@@ -388,6 +428,11 @@ const startScan = async () => {
     let items: Item[] | undefined
     await scanQrCodes(
       $<HTMLVideoElement>('camera'),
+      { deviceId: cameraId, isFast: fastCheckbox.checked },
+      (info) => {
+        camera = info
+        void showCameraOptions(info)
+      },
       async (bytes) => {
         const progress = await reader.add(bytes)
         if (!progress?.isNew) return progress?.codesPerScreen
@@ -437,9 +482,34 @@ const startScan = async () => {
   }
 }
 
+const startScan = () => {
+  scanDone = runScan()
+}
+
 const stopScan = () => scan?.abort()
 
-scanButton.addEventListener('click', () => void startScan())
+/** Phones open one camera at a time, so the old one has to close first. Progress is kept. */
+const restartScan = async () => {
+  const previous = scan
+  if (!previous) return
+  // Leaves the panel open while the cameras swap
+  scan = undefined
+  previous.abort()
+  await scanDone
+  if (!scan && !$('receive').hidden && !document.hidden) startScan()
+}
+
+scanButton.addEventListener('click', startScan)
+cameraSelect.addEventListener('change', () => {
+  cameraId = cameraSelect.value
+  try {
+    localStorage.setItem(CAMERA_KEY, cameraId)
+  } catch {
+    // Private browsing: the choice lasts until the page closes
+  }
+  void restartScan()
+})
+fastCheckbox.addEventListener('change', () => void restartScan())
 $('stop-scan').addEventListener('click', stopScan)
 
 // --- Page ---

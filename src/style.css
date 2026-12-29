@@ -205,6 +205,8 @@ summary {
   max-width: none;
   min-height: 100dvh;
   padding: 0;
+  /* Also makes iOS report taps outside the code */
+  cursor: pointer;
 }
 
 .enlarged :is(header, #send-status, .controls) {
@@ -221,6 +223,17 @@ canvas {
   align-items: center;
   justify-content: center;
   gap: 0.75rem 1rem;
+}
+
+#camera-choice {
+  max-width: 14rem;
+}
+
+#fast-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
 }
 
 #camera {

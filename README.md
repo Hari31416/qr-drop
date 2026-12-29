@@ -24,6 +24,8 @@ Speed is the bytes in each code times the codes read per second. These are the b
 To get closer to them:
 
 - Tap the code to enlarge it, turn the sender's brightness up, and fill the camera square with it.
+- Keep the speed at or below half the camera's frame rate, so every code gets a clean image. For a 30 fps camera that is 15 per second.
+- If the picture stays soft, choose another camera under the preview. Where the camera offers it, **60 fps, smaller image** suits 30 codes per second.
 - Prop the receiving device against something. Hand shake makes the camera refocus.
 - Watch the line under the progress bar. If there are far fewer new codes than the sender shows, lower the speed or pick an easier code.
 
@@ -34,7 +36,7 @@ Transfers are not encrypted. Anyone who can film the whole animation can read wh
 - The items are packed together and compressed with gzip when that makes them smaller.
 - The result is cut into blocks. The first codes carry the plain blocks, and every later code carries a random mix of them (a fountain code).
 - The receiver can miss any codes. It needs about as many as there are blocks, usually one or two extra, in any order.
-- Background workers decode the camera frames, looking first where the codes last were. The page asks for 60 frames per second and falls back to what the camera offers.
+- Background workers decode the camera frames, looking first where the codes last were. The page asks for 60 frames per second and falls back to what the camera offers. Where the browser allows it, the focus is held while codes read well.
 - A SHA-256 check confirms the data before it is saved to IndexedDB.
 
 QR codes are drawn with [uqr](https://github.com/unjs/uqr) and read with [zxing-wasm](https://github.com/Sec-ant/zxing-wasm).

@@ -74,7 +74,18 @@
           <progress id="progress" aria-label="Transfer progress" hidden></progress>
           <p id="receive-status" aria-live="off"></p>
           <p id="receive-stats" class="muted" aria-live="off"></p>
-          <button id="stop-scan" type="button">Stop</button>
+          <p id="camera-info" class="muted" aria-live="off"></p>
+          <div class="controls">
+            <label id="camera-option" hidden>
+              Camera
+              <select id="camera-choice"></select>
+            </label>
+            <label id="fast-option" hidden>
+              <input id="fast" type="checkbox" />
+              60 fps, smaller image
+            </label>
+            <button id="stop-scan" type="button">Stop</button>
+          </div>
         </div>
         <p id="receive-error" class="error" role="alert"></p>
         <div id="received" hidden>

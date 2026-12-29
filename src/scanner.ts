@@ -1,5 +1,6 @@
 import { loadDecoders, type Decoder } from './decoder.ts'
 import type { Box } from './decoder.worker.ts'
+import { createFocusKeeper } from './focus.ts'
 
 /** How long to keep looking only where the codes last were before searching the whole square. */
 const REGION_LIFETIME_MS = 400
@@ -10,37 +11,54 @@ export interface ScanStats {
   checkedFrames: number
 }
 
-const CAMERA_CHOICES: MediaTrackConstraints[] = [
+export interface CameraChoice {
+  /** Empty for the browser's own pick of the back camera. */
+  deviceId: string
+  /** Accept a smaller image to get 60 frames per second. */
+  isFast: boolean
+}
+
+export interface CameraInfo {
+  deviceId: string
+  width: number
+  height: number
+  frameRate: number
+  /** False when the camera reports that it cannot reach 60 frames per second at any size. */
+  canBeFast: boolean
+  isFocusHeld: () => boolean
+}
+
+const requestCamera = async ({ deviceId, isFast }: CameraChoice): Promise<MediaStream> => {
+  const facing: MediaTrackConstraints = { facingMode: 'environment' }
+  const device: MediaTrackConstraints = deviceId ? { deviceId: { exact: deviceId } } : facing
   // iOS quietly delivers 30 fps unless exactly 60 is demanded, and only at a modest resolution
-  { width: { ideal: 1280 }, height: { min: 900, ideal: 960 }, frameRate: { exact: 60 } },
-  { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
-]
-
-const requestCamera = async (): Promise<MediaStream> => {
-  const [fast, fallback] = CAMERA_CHOICES.map((choice) => ({ video: { facingMode: 'environment', ...choice } }))
-  try {
-    return await navigator.mediaDevices.getUserMedia(fast)
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotAllowedError') throw error
-    return navigator.mediaDevices.getUserMedia(fallback)
+  const frameRate = { exact: 60 }
+  const large = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } }
+  const attempts: MediaTrackConstraints[] = [
+    { ...device, width: { ideal: 1280 }, height: { min: 900, ideal: 960 }, frameRate },
+    ...(isFast ? [{ ...device, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate }] : []),
+    { ...device, ...large },
+    // The chosen camera may have been unplugged
+    ...(deviceId ? [{ ...facing, ...large }] : []),
+  ]
+  let failure: unknown
+  for (const video of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') throw error
+      failure = error
+    }
   }
+  throw failure
 }
 
-const focusContinuously = async (track: MediaStreamTrack) => {
-  // Not in the TypeScript definitions; only some Android browsers support it
-  const capabilities = track.getCapabilities?.() as { focusMode?: string[] } | undefined
-  if (!capabilities?.focusMode?.includes('continuous')) return
-  await track
-    .applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
-    .catch(() => undefined)
-}
-
-const openCamera = async (): Promise<MediaStream> => {
+const openCamera = async (choice: CameraChoice): Promise<MediaStream> => {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('This browser does not give the page a camera. Open the page in Safari or Chrome.')
   }
   try {
-    return await requestCamera()
+    return await requestCamera(choice)
   } catch (error) {
     const name = error instanceof DOMException ? error.name : ''
     if (name === 'NotAllowedError') {
@@ -67,18 +85,24 @@ const nextVideoFrame = (video: HTMLVideoElement) =>
  */
 export const scanQrCodes = async (
   video: HTMLVideoElement,
+  choice: CameraChoice,
+  onCamera: (info: CameraInfo) => void,
   onCode: (bytes: Uint8Array) => Promise<number | undefined>,
   stats: ScanStats,
   signal: AbortSignal,
 ): Promise<void> => {
-  const stream = await openCamera()
+  const stream = await openCamera(choice)
+  let focus: ReturnType<typeof createFocusKeeper> | undefined
   try {
     if (signal.aborted) return
     video.srcObject = stream
     // A webcam facing the user is easier to aim when it acts like a mirror
     const [track] = stream.getVideoTracks()
-    void focusContinuously(track)
-    const { facingMode } = track.getSettings()
+    const keeper = createFocusKeeper(track)
+    focus = keeper
+    const { facingMode, deviceId = '', width = 0, height = 0, frameRate = 0 } = track.getSettings()
+    const maxFrameRate = track.getCapabilities?.().frameRate?.max ?? 60
+    onCamera({ deviceId, width, height, frameRate, canBeFast: maxFrameRate >= 59, isFocusHeld: keeper.isHeld })
     video.classList.toggle('mirrored', facingMode !== 'environment')
     await video.play()
     const decoders = await loadDecoders().catch(() => {
@@ -111,6 +135,7 @@ export const scanQrCodes = async (
       ).finally(() => (decoder.isBusy = false))
       const codes = await decoder.decode(image, codesPerScreen)
       stats.checkedFrames++
+      keeper.addFrame(codes.length > 0)
 
       if (codes.length > 0 && codes.length === codesPerScreen) {
         const edges = {
@@ -152,6 +177,7 @@ export const scanQrCodes = async (
     // Leaving the page or stopping mid-start interrupts video.play()
     if (!signal.aborted) throw error
   } finally {
+    focus?.stop()
     stream.getTracks().forEach((track) => track.stop())
     video.srcObject = null
   }
