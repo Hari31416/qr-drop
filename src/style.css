@@ -5,6 +5,8 @@
   --text: light-dark(#141712, #ecefe8);
   --muted: light-dark(#565c51, #a3aa9c);
   --line: light-dark(#c9cdc2, #3b4137);
+  --control: light-dark(#e2e6da, #333a2f);
+  --control-hover: light-dark(#d3d9c8, #434c3e);
   --signal: light-dark(#08783e, #4fd58b);
   --error: light-dark(#b3261e, #ff8a80);
   font: 1rem/1.55 'Schibsted Grotesk Variable', system-ui, sans-serif;
@@ -154,13 +156,25 @@ button,
 select {
   min-height: 44px;
   padding: 0.4rem 1rem;
+  background-color: var(--control);
+}
+
+@media (hover: hover) {
+  :is(button, select):hover {
+    background-color: var(--control-hover);
+  }
+
+  .primary:hover {
+    background-color: var(--text);
+  }
 }
 
 button {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button:disabled:hover {
   border-color: var(--line);
   background: none;
   color: var(--muted);
