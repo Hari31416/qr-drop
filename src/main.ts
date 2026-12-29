@@ -136,8 +136,9 @@ const renderNextFrame = (from: FrameSource): ImageData => {
   const count = from.blockCount === 1 ? 1 : getLayout().codesPerScreen
   const frames = Array.from({ length: count }, (_, i) => from.getFrame(frameNumber + i))
   frameNumber += count
-  // A fixed mask skips trying all eight for every frame
-  return renderQr(frames, 2)
+  // A fixed mask skips trying all eight for every frame. A single code has time to pick the best
+  // one, which matters because short text is mostly padding and can turn into stripes.
+  return renderQr(frames, from.blockCount === 1 ? undefined : 2)
 }
 
 /** Shows an image that is ready, then prepares the next one while this one is on screen. */
