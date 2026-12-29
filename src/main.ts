@@ -24,6 +24,8 @@ const formatSize = (bytes: number) => {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+const formatSpeed = (bytesPerSecond: number) => `${(bytesPerSecond / 1024).toFixed(1)} KB/s`
+
 const formatDuration = (seconds: number) => {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`
@@ -126,11 +128,12 @@ const showFrame = () => {
 const describeTransfer = () => {
   if (!source || !payload) return
   const { blockCount } = source
+  const seconds = blockCount / Number(speedSelect.value)
   const size = formatSize(payload.bytes.length)
   $('send-status').textContent =
     blockCount === 1
       ? `${size}, one code. Scan it with the other device.`
-      : `${size} in ${blockCount} codes, at least ${formatDuration(blockCount / Number(speedSelect.value))}. ` +
+      : `${size} in ${blockCount} codes, at least ${formatDuration(seconds)} at ${formatSpeed(payload.bytes.length / seconds)}. ` +
         'Keeps playing until you stop it.'
 }
 
@@ -344,7 +347,7 @@ const startScan = async () => {
         const remaining = rate > 0 && received - firstCode.received > 4 ? (total - received) / rate : undefined
         $('receive-status').textContent =
           `${Math.floor((received / total) * 100)}% of ${formatSize(total * blockSize)}` +
-          (remaining === undefined ? '' : `, about ${formatDuration(remaining)} left`)
+          (remaining === undefined ? '' : `, ${formatSpeed(rate * blockSize)}, about ${formatDuration(remaining)} left`)
         if (progress.payload) {
           items = await unpack(progress.payload)
           controller.abort()
