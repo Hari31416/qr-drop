@@ -2,6 +2,8 @@
 
 Send text and small files from one device to another with an animated QR code. One screen plays the code, the other device's camera reads it. Nothing is uploaded, and the devices do not need to share a network.
 
+**Open it: [qr-drop.hari31416.in](https://qr-drop.hari31416.in/)**
+
 ## Use
 
 1. On the sending device, type or paste text, add files, or both. Press **Start QR code**.
@@ -53,6 +55,14 @@ pnpm build
 ```
 
 `pnpm build` writes a static site to `dist/` that works from any path. Browsers only allow camera access over HTTPS or on `localhost`.
+
+## Deploy
+
+The site runs on Cloudflare Workers as static files. To host your own copy, change the address under `routes` in `wrangler.jsonc` to a domain in your Cloudflare account, then run:
+
+```sh
+pnpm build && wrangler deploy
+```
 
 ## Licence
 

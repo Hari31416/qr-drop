@@ -3,6 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      // Browsers only give the camera to secure pages
+      if (location.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+        location.protocol = 'https:'
+      }
+    </script>
     <meta name="color-scheme" content="light dark" />
     <title>QR drop: send files from screen to camera</title>
     <meta

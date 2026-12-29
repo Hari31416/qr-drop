@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "qr-drop",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "qr-drop.hari31416.in", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
