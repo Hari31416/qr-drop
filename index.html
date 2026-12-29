@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>QR drop: send text and small files by QR code</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Cpath fill='%23fff' d='M0 0h9v9H0z'/%3E%3Cpath d='M1 1h3v3H1zM5 1h3v3H5zM1 5h3v3H1zM5 5h1v1H5zM7 5h1v1H7zM6 6h1v1H6zM5 7h1v1H5zM7 7h1v1H7z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>QR drop</h1>
+        <nav aria-label="Mode">
+          <a href="#send">Send</a>
+          <a href="#receive">Receive</a>
+        </nav>
+      </header>
+
+      <section id="send" aria-label="Send">
+        <div id="compose">
+          <label for="text">Text</label>
+          <textarea id="text" rows="6" placeholder="Type or paste"></textarea>
+          <label class="picker">
+            <input id="files" type="file" multiple />
+            <span>Choose files</span>
+            <span class="muted">or drop them here, up to 5 MB</span>
+          </label>
+          <ul id="file-list"></ul>
+          <button id="start" class="primary" type="button" disabled>Start QR code</button>
+          <p id="send-error" class="error" role="alert"></p>
+          <details id="page-link">
+            <summary>Open this page on the other device</summary>
+            <canvas id="page-qr" role="img" aria-label="QR code with the address of this page"></canvas>
+            <p class="muted">Scan with the normal camera app. Works before you start sending.</p>
+          </details>
+        </div>
+        <div id="sending" hidden>
+          <canvas id="qr" role="img" aria-label="Animated QR code"></canvas>
+          <p id="send-status"></p>
+          <div class="controls">
+            <label>
+              Code
+              <select id="density">
+                <option value="easy">Easy to scan</option>
+                <option value="normal" selected>Normal</option>
+                <option value="dense">Dense</option>
+              </select>
+            </label>
+            <label>
+              Speed
+              <select id="speed">
+                <option value="4">Slow</option>
+                <option value="8" selected>Normal</option>
+                <option value="12">Fast</option>
+              </select>
+            </label>
+            <button id="stop" type="button">Stop</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="receive" aria-label="Receive" hidden>
+        <button id="scan" class="primary" type="button">Scan with camera</button>
+        <div id="scanning" hidden>
+          <video id="camera" playsinline muted></video>
+          <progress id="progress" aria-label="Transfer progress" hidden></progress>
+          <p id="receive-status" aria-live="off"></p>
+          <button id="stop-scan" type="button">Stop</button>
+        </div>
+        <p id="receive-error" class="error" role="alert"></p>
+        <div id="received" hidden>
+          <h2>Received</h2>
+          <ul id="items"></ul>
+          <p class="muted">
+            Kept in this browser only. Browsers can clear this, so download what you want to keep.
+          </p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
